@@ -1,0 +1,18 @@
+# Python sanal ortamı ve önbellek
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Çalışma zamanı logları ve geçici dosyalar
+jarvis.log
+*.log
+_test_sandbox/
+
+# Ortam değişkenleri ve IDE ayarları
+.env
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
