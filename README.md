@@ -4,10 +4,15 @@ Ollama (`qwen2.5:3b`) üzerinde tamamen kendi bilgisayarında çalışan, doğal
 
 ## Kurulum ve Çalıştırma
 
-1. Ollama servisinin çalıştığından emin ol (Ollama uygulaması açıksa zaten çalışıyordur; değilse terminalde `ollama serve` çalıştır).
-2. Proje klasöründe sanal ortamı kullanarak Jarvis'i başlat:
+1. Ollama uygulamasının çalıştığından emin ol.
+2. **Masaüstü arayüzü (konsolsuz yüzen Jarvis logosu + sistem tepsisi):**
+   Masaüstündeki **`Jarvis`** kısayoluna veya proje klasöründeki `baslat.bat` dosyasına çift tıkla.
+   - Simgeye **sol tıklayarak** komut penceresini açabilir, **sürükleyerek** ekranın istediğin köşesine taşıyabilirsin.
+   - **Sağ tık menüsünden** *Sessiz Mod* (sadece gerektiğinde cevap ver), *Sürekli Üstte Tut* ve *Sohbet Hafızasını Temizle* seçeneklerini yönetebilirsin.
+3. **İstersen terminal (CLI) modunda çalıştırmak için:**
 
 ```powershell
+cd "C:\Users\ASUS\Desktop\yeni proje"
 .\.venv\Scripts\python.exe main.py
 ```
 

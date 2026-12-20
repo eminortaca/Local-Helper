@@ -9,6 +9,7 @@ __pycache__/
 jarvis.log
 *.log
 _test_sandbox/
+.jarvis_ui_state.json
 
 # Ortam değişkenleri ve IDE ayarları
 .env

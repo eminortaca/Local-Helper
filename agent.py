@@ -1,9 +1,12 @@
 """
 Jarvis'in "beyni" — Ollama (qwen2.5:3b) tabanlı Tool Calling ajan döngüsü.
 
-Bu modül arayüzden (CLI, Ses veya GUI) tamamen bağımsız tasarlanmıştır.
-İleride sesli komut veya masaüstü penceresi eklendiğinde sadece
-`JarvisAgent.handle_message()` çağrılır.
+Bu modül arayüzden (CLI, Masaüstü GUI veya Ses) tamamen bağımsızdır.
+Akıllı Sessiz Mod sayesinde:
+- Uygulama açma, site açma, dosya taşıma/kopyalama gibi aksiyonlar başarıyla
+  tamamlandığında kullanıcıyı gereksiz metin cevaplarıyla bölmez (sessizce yapar).
+- Yalnızca bilgi gerektiren sorularda, dosya listelerinde, sohbet sorularında
+  veya hata durumlarında yanıt gösterir.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import ollama
@@ -37,12 +41,40 @@ Kurallar:
 2. Kullanıcı bilgisayarda bir işlem yapılmasını isterse (dosya listeleme, arama, taşıma, kopyalama, klasör oluşturma, uygulama veya site açma, not alma, sistem bilgisi) mutlaka uygun aracı çağır.
 3. Bir aracı gerçekten çalıştırmadan "yaptım" veya "açtım" deme; sonucu aracın çıktısına göre bildir.
 4. Dosya yollarında kullanıcı "masaüstü", "belgeler", "indirilenler" gibi klasörler söylerse bunları doğrudan parametre olarak kullanabilirsin (ör. "masaüstü/rapor.pdf").
-5. Normal sohbet veya bilgi sorularında araç çağırmadan doğrudan yanıt ver.
+5. Normal sohbet veya bilgi sorularında araç çağırmadan kısa ve net yanıt ver.
 """
+
+# Başarıyla tamamlandığında ekstra metin cevabı gerektirmeyen "sessiz aksiyon" araçları
+SILENT_ACTION_TOOLS: set[str] = {
+    "open_app",
+    "open_url",
+    "open_path",
+    "move_file",
+    "copy_file",
+    "create_folder",
+    "write_note",
+}
+
+# Çıktısı zaten temiz ve okunaklı olan araçlar (3B modeli tekrar yazdırmak yerine anında gösterilir)
+DIRECT_DISPLAY_TOOLS: set[str] = {
+    "list_files",
+    "find_file",
+    "get_system_info",
+}
 
 # Callback tipleri (UI bağımsızlığı için)
 ConfirmCallback = Callable[[str, dict[str, Any], str], bool]
 ToolEventCallback = Callable[[str, dict[str, Any], str, str], None]
+
+
+@dataclass
+class AgentResponse:
+    """Ajanın tek bir kullanıcı komutuna ürettiği yapılandırılmış yanıt."""
+
+    text: str
+    should_display: bool
+    status: str = "ok"  # "ok" | "silent_ok" | "cancelled" | "error" | "blocked"
+    tools_used: list[str] = field(default_factory=list)
 
 
 class JarvisAgent:
@@ -66,7 +98,7 @@ class JarvisAgent:
             return (
                 False,
                 f"Ollama servisine bağlanılamadı ({self.host}). "
-                f"Ollama uygulamasını veya 'ollama serve' komutunu başlatın. Detay: {exc}",
+                f"Ollama uygulamasını başlatın. Detay: {exc}",
             )
 
         models_raw = getattr(response, "models", None)
@@ -95,7 +127,6 @@ class JarvisAgent:
         """Geçmişi son N mesajla sınırlar (küçük modellerde hız ve odak için önemlidir)."""
         if len(self.history) > MAX_HISTORY_MESSAGES:
             trimmed = self.history[-MAX_HISTORY_MESSAGES:]
-            # Geçmişin başı yarım kalmış bir 'tool' mesajıyla başlamasın
             while trimmed and trimmed[0].get("role") == "tool":
                 trimmed.pop(0)
             self.history = trimmed
@@ -129,14 +160,12 @@ class JarvisAgent:
                     extracted.append((str(name), args if isinstance(args, dict) else {}))
             return extracted
 
-        # Yedek ayrıştırıcı: model JSON tool call'ı metin içinde döndüyse yakala
         content = getattr(message, "content", None)
         if content is None and isinstance(message, dict):
             content = message.get("content", "")
         if not content or not isinstance(content, str):
             return []
 
-        # <tool_call>{...}</tool_call> veya ```json {...} ``` veya ham JSON
         candidates = re.findall(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", content, flags=re.DOTALL)
         if not candidates:
             candidates = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", content, flags=re.DOTALL)
@@ -161,23 +190,18 @@ class JarvisAgent:
         args: dict[str, Any],
         confirm_callback: ConfirmCallback | None,
     ) -> tuple[str, str]:
-        """
-        Tek bir aracı güvenlik kontrollerinden geçirip çalıştırır.
-        Dönüş: (durum, sonuç_metni)
-        """
+        """Tek bir aracı güvenlik kontrollerinden geçirip çalıştırır."""
         func = TOOL_REGISTRY.get(name)
         if func is None:
             result = f"Hata: '{name}' adlı bir araç tanımlı değil."
             log_action(name, args, "error", result)
             return "error", result
 
-        # 1. Güvenlik doğrulaması
         is_safe, reason = validate_tool_call(name, args)
         if not is_safe:
             log_action(name, args, "blocked", reason)
             return "blocked", reason
 
-        # 2. Riskli / değişiklik yapan araçlarda kullanıcı onayı
         if requires_confirmation(name) and confirm_callback is not None:
             prompt_text = format_confirmation_prompt(name, args)
             approved = confirm_callback(name, args, prompt_text)
@@ -186,7 +210,6 @@ class JarvisAgent:
                 log_action(name, args, "cancelled", result)
                 return "cancelled", result
 
-        # 3. Fonksiyonun kabul ettiği argümanları eşleştir (3B fazla/eksik argüman verirse koruma)
         sig = inspect.signature(func)
         valid_params = set(sig.parameters.keys())
         filtered_args = {k: v for k, v in args.items() if k in valid_params}
@@ -204,18 +227,20 @@ class JarvisAgent:
         log_action(name, filtered_args, status, result)
         return status, result
 
-    def handle_message(
+    def handle_message_structured(
         self,
         user_text: str,
         confirm_callback: ConfirmCallback | None = None,
         on_tool_event: ToolEventCallback | None = None,
-    ) -> str:
+        silent_mode: bool = True,
+    ) -> AgentResponse:
         """
-        Kullanıcı mesajını alır, gerekirse araçları çalıştırır ve son yanıtı döner.
-        (Klasik ReAct / Tool-Calling ajan döngüsü)
+        Kullanıcı mesajını işler ve arayüzün cevap gösterip göstermeyeceğini belirten
+        AgentResponse döner.
         """
         self.history.append({"role": "user", "content": user_text})
         self._trim_history()
+        tools_used: list[str] = []
 
         for _step in range(MAX_AGENT_STEPS):
             messages = [{"role": "system", "content": SYSTEM_PROMPT}, *self.history]
@@ -230,14 +255,18 @@ class JarvisAgent:
             content = (getattr(message, "content", None) or "").strip()
             tool_calls = self._extract_tool_calls(message)
 
-            # Model araç çağırmadıysa nihai yanıtı dön
+            # Araç çağrılmadı -> kullanıcıya gösterilmesi gereken normal cevap
             if not tool_calls:
-                final_reply = content or "İşlemi tamamladım."
+                final_reply = content or "Anlaşıldı."
                 self.history.append({"role": "assistant", "content": final_reply})
                 self._trim_history()
-                return final_reply
+                return AgentResponse(
+                    text=final_reply,
+                    should_display=True,
+                    status="ok",
+                    tools_used=tools_used,
+                )
 
-            # Asistanın araç çağrısı kararını geçmişe ekle
             self.history.append(
                 {
                     "role": "assistant",
@@ -249,19 +278,84 @@ class JarvisAgent:
                 }
             )
 
-            # Her aracı çalıştır ve çıktısını 'tool' mesajı olarak modele geri ver
+            step_results: list[tuple[str, str, str]] = []
             for name, args in tool_calls:
+                tools_used.append(name)
                 status, result = self._execute_tool(name, args, confirm_callback)
+                step_results.append((name, status, result))
                 if on_tool_event is not None:
                     on_tool_event(name, args, status, result)
-                self.history.append(
-                    {
-                        "role": "tool",
-                        "content": result,
-                    }
-                )
+                self.history.append({"role": "tool", "content": result})
 
-        # Adım sınırına ulaşıldıysa güvenli çıkış
+            if silent_mode:
+                # 1) Tüm çağrılar kullanıcı tarafından iptal edildiyse sessizce bitir
+                if all(st == "cancelled" for _, st, _ in step_results):
+                    self.history.append({"role": "assistant", "content": "İşlem iptal edildi."})
+                    self._trim_history()
+                    return AgentResponse(
+                        text="",
+                        should_display=False,
+                        status="cancelled",
+                        tools_used=tools_used,
+                    )
+
+                # 2) Güvenlik engeli veya hata varsa doğrudan temiz hata mesajı göster
+                failed = [(n, st, res) for n, st, res in step_results if st in {"error", "blocked"}]
+                if failed:
+                    error_text = "\n".join(res for _, _, res in failed)
+                    self.history.append({"role": "assistant", "content": error_text})
+                    self._trim_history()
+                    return AgentResponse(
+                        text=error_text,
+                        should_display=True,
+                        status=failed[0][1],
+                        tools_used=tools_used,
+                    )
+
+                # 3) Yalnızca sessiz aksiyon araçları başarıyla çalıştıysa -> CEVAP GÖSTERME!
+                if all(n in SILENT_ACTION_TOOLS and st == "ok" for n, st, _ in step_results):
+                    summary = " | ".join(res for _, _, res in step_results)
+                    self.history.append({"role": "assistant", "content": summary})
+                    self._trim_history()
+                    return AgentResponse(
+                        text="",
+                        should_display=False,
+                        status="silent_ok",
+                        tools_used=tools_used,
+                    )
+
+                # 4) Çıktısı doğrudan temiz olan bilgi araçları (list_files, find_file, get_system_info)
+                if all(n in DIRECT_DISPLAY_TOOLS and st == "ok" for n, st, _ in step_results):
+                    direct_text = "\n\n".join(res for _, _, res in step_results)
+                    self.history.append({"role": "assistant", "content": direct_text})
+                    self._trim_history()
+                    return AgentResponse(
+                        text=direct_text,
+                        should_display=True,
+                        status="ok",
+                        tools_used=tools_used,
+                    )
+
         fallback = "İşlem maksimum adım sayısına ulaştı; son durumu kontrol edebilirsin."
         self.history.append({"role": "assistant", "content": fallback})
-        return fallback
+        return AgentResponse(
+            text=fallback,
+            should_display=True,
+            status="error",
+            tools_used=tools_used,
+        )
+
+    def handle_message(
+        self,
+        user_text: str,
+        confirm_callback: ConfirmCallback | None = None,
+        on_tool_event: ToolEventCallback | None = None,
+    ) -> str:
+        """Terminal (CLI) uyumluluğu için metin dönen yardımcı metot."""
+        resp = self.handle_message_structured(
+            user_text=user_text,
+            confirm_callback=confirm_callback,
+            on_tool_event=on_tool_event,
+            silent_mode=False,
+        )
+        return resp.text
