@@ -1,0 +1,8 @@
+"""Jarvis Terminal (CLI) Arayüzünü başlatır."""
+
+import sys
+
+from jarvis.ui.cli import main
+
+if __name__ == "__main__":
+    sys.exit(main())

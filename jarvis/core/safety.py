@@ -1,10 +1,9 @@
 """
-Jarvis güvenlik katmanı (Guardrails).
+Jarvis Güvenlik Katmanı (Guardrails).
 
-Bir yapay zeka ajanına bilgisayarda yetki verirken üç temel kural uygulanır:
-1. Kritik sistem klasörlerinde değişiklik engellenir.
-2. Dosya sistemini değiştiren işlemlerde kullanıcıdan açık onay istenir.
-3. Çalıştırılan her araç log dosyasına kaydedilir (denetlenebilirlik).
+1. Kritik Windows sistem klasörlerinde değişiklik engellenir.
+2. Dosya sistemini değiştiren işlemlerde kullanıcıdan onay istenir.
+3. Çalıştırılan her araç jarvis.log dosyasına kaydedilir.
 """
 
 from __future__ import annotations
@@ -14,9 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from config import LOG_FILE, PROTECTED_DIRS, resolve_path
+from jarvis.config import LOG_FILE, PROTECTED_DIRS, resolve_path
 
-# Çalıştırılmadan önce kullanıcıdan [E/h] onayı gerektiren araçlar
 CONFIRMATION_REQUIRED_TOOLS: set[str] = {
     "move_file",
     "copy_file",
@@ -24,7 +22,6 @@ CONFIRMATION_REQUIRED_TOOLS: set[str] = {
     "write_note",
 }
 
-# Yol doğrulaması yapılacak argüman adları
 PATH_ARG_NAMES: tuple[str, ...] = ("source", "destination", "path", "folder")
 
 
@@ -50,10 +47,7 @@ def requires_confirmation(tool_name: str) -> bool:
 
 
 def validate_tool_call(tool_name: str, args: dict[str, Any]) -> tuple[bool, str]:
-    """
-    Araç çağrısı çalışmadan önce temel güvenlik kontrollerini yapar.
-    Dönüş: (güvenli_mi, açıklama_mesajı)
-    """
+    """Araç çağrısı çalışmadan önce temel güvenlik kontrollerini yapar."""
     if tool_name in CONFIRMATION_REQUIRED_TOOLS:
         for key in PATH_ARG_NAMES:
             raw_val = args.get(key)

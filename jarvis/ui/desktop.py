@@ -1,13 +1,5 @@
 """
 Jarvis Masaüstü Arayüzü — Konsolsuz Yüzen Logo + Sistem Tepsisi + Akıllı Sessiz Mod.
-
-Özellikler:
-- Tek örnek kilidi (QLocalServer): aynı anda yalnızca 1 Jarvis simgesi çalışır
-- Dairesel maskeli + Windows yerel sürüklemeli (startSystemMove) akıcı yüzen logo
-- Sürüklediğin son konumu hatırlar
-- Sistem tepsisinde (System Tray) simge ve sağ tık menüsü
-- Sadece gerektiğinde cevap gösterme (uygulama/site açma, dosya taşıma gibi işler
-  başarılı olunca pencereyi sessizce kapatır ve simgede kısa yeşil onay halkası yakar)
 """
 
 from __future__ import annotations
@@ -34,21 +26,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from agent import AgentResponse, JarvisAgent
-from config import MODEL_NAME, PROJECT_DIR
+from jarvis.config import ASSETS_DIR, MODEL_NAME, UI_STATE_FILE
+from jarvis.core.agent import AgentResponse, JarvisAgent
+from jarvis.ui.memory_dialog import MemoryDialog
 
-ASSETS_DIR = PROJECT_DIR / "assets"
 ICON_PNG = ASSETS_DIR / "jarvis.png"
 ICON_ICO = ASSETS_DIR / "jarvis.ico"
-STATE_FILE = PROJECT_DIR / ".jarvis_ui_state.json"
 INSTANCE_SERVER_NAME = "LocalHelperJarvisSingletonV1"
 
 
 class AgentWorker(QThread):
     """Ollama çağrılarını arayüzü dondurmadan arka planda yürüten iş parçacığı."""
 
-    finished_response = Signal(object)  # AgentResponse
-    confirmation_needed = Signal(str, dict, str)  # tool_name, args, prompt_text
+    finished_response = Signal(object)
+    confirmation_needed = Signal(str, dict, str)
     error_occurred = Signal(str)
 
     def __init__(self, agent: JarvisAgent, user_text: str, silent_mode: bool) -> None:
@@ -60,7 +51,6 @@ class AgentWorker(QThread):
         self._confirm_result = False
 
     def set_confirmation(self, approved: bool) -> None:
-        """Ana UI iş parçacığından kullanıcının Onayla/İptal kararını alır."""
         self._confirm_result = approved
         self._confirm_event.set()
 
@@ -120,9 +110,7 @@ class CommandPopup(QWidget):
                 font-size: 13px;
                 selection-background-color: #0284c7;
             }
-            QLineEdit:focus {
-                border: 1px solid #38bdf8;
-            }
+            QLineEdit:focus { border: 1px solid #38bdf8; }
             QPushButton#sendBtn {
                 background-color: #0284c7;
                 color: white;
@@ -133,13 +121,8 @@ class CommandPopup(QWidget):
                 font-size: 13px;
                 font-weight: 600;
             }
-            QPushButton#sendBtn:hover {
-                background-color: #0ea5e9;
-            }
-            QPushButton#sendBtn:disabled {
-                background-color: #334155;
-                color: #94a3b8;
-            }
+            QPushButton#sendBtn:hover { background-color: #0ea5e9; }
+            QPushButton#sendBtn:disabled { background-color: #334155; color: #94a3b8; }
             QPushButton#closeBtn {
                 background-color: transparent;
                 color: #94a3b8;
@@ -148,9 +131,7 @@ class CommandPopup(QWidget):
                 font-weight: bold;
                 padding: 4px 6px;
             }
-            QPushButton#closeBtn:hover {
-                color: #f8fafc;
-            }
+            QPushButton#closeBtn:hover { color: #f8fafc; }
             QLabel#statusLabel {
                 color: #7dd3fc;
                 font-family: "Segoe UI";
@@ -162,11 +143,7 @@ class CommandPopup(QWidget):
                 border: 1px solid #eab308;
                 border-radius: 10px;
             }
-            QLabel#confirmText {
-                color: #fef08a;
-                font-family: "Segoe UI";
-                font-size: 12px;
-            }
+            QLabel#confirmText { color: #fef08a; font-family: "Segoe UI"; font-size: 12px; }
             QPushButton#approveBtn {
                 background-color: #16a34a;
                 color: white;
@@ -194,10 +171,7 @@ class CommandPopup(QWidget):
                 padding: 3px 9px;
                 font-size: 11px;
             }
-            QPushButton#miniBtn:hover {
-                background-color: #475569;
-                color: white;
-            }
+            QPushButton#miniBtn:hover { background-color: #475569; color: white; }
             """
         )
 
@@ -295,7 +269,6 @@ class CommandPopup(QWidget):
         self._fit_height()
 
     def _fit_height(self) -> None:
-        """İçerik eklendiğinde veya temizlendiğinde pencereyi tam yüksekliğine boyutlandırır."""
         if self.card.layout() is not None:
             self.card.layout().invalidate()
             self.card.layout().activate()
@@ -308,7 +281,6 @@ class CommandPopup(QWidget):
         self.size_changed.emit()
 
     def _update_rounded_mask(self) -> None:
-        """Şeffaf katman kullanmadan pürüzsüz yuvarlatılmış pencere köşeleri uygular."""
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()), 14.0, 14.0)
         self.setMask(QRegion(path.toFillPolygon().toPolygon()))
@@ -394,8 +366,6 @@ class JarvisDesktopWidget(QWidget):
             | Qt.WindowType.WindowStaysOnTopHint,
         )
         self.setFixedSize(self.ORB_SIZE, self.ORB_SIZE)
-        # Şeffaf layered window yerine gerçek dairesel pencere maskesi:
-        # Windows'ta sürüklerken hayalet/kopya izi oluşmasını tamamen engeller.
         self.setMask(QRegion(0, 0, self.ORB_SIZE, self.ORB_SIZE, QRegion.RegionType.Ellipse))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Jarvis — Tıkla: komut ver | Sürükle: taşı | Sağ tık: menü")
@@ -411,7 +381,6 @@ class JarvisDesktopWidget(QWidget):
         self._drag_origin: QPoint | None = None
         self._was_dragged = False
 
-        # Logo görselini yükle ve merkez daireye tam oturacak şekilde hazırla
         self.logo_pixmap = self._load_cropped_logo()
 
         self._anim_timer = QTimer(self)
@@ -422,7 +391,6 @@ class JarvisDesktopWidget(QWidget):
         self._flash_timer.setSingleShot(True)
         self._flash_timer.timeout.connect(self._reset_to_idle)
 
-        # Konum kaydetme için gecikmeli zamanlayıcı
         self._save_pos_timer = QTimer(self)
         self._save_pos_timer.setSingleShot(True)
         self._save_pos_timer.setInterval(400)
@@ -435,7 +403,6 @@ class JarvisDesktopWidget(QWidget):
 
         self._setup_tray()
         self._restore_or_place_default()
-
         QTimer.singleShot(400, self._check_ollama_startup)
 
     def _load_cropped_logo(self) -> QPixmap:
@@ -444,11 +411,8 @@ class JarvisDesktopWidget(QWidget):
         raw = QPixmap(str(ICON_PNG))
         if raw.isNull():
             return QPixmap()
-        # Dış şeffaf boşluğu kırpıp dairesel amblemi tam çerçeveye oturt
         margin = int(raw.width() * 0.11)
-        cropped = raw.copy(
-            QRect(margin, margin, raw.width() - 2 * margin, raw.height() - 2 * margin)
-        )
+        cropped = raw.copy(QRect(margin, margin, raw.width() - 2 * margin, raw.height() - 2 * margin))
         return cropped.scaled(
             QSize(self.ORB_SIZE - 4, self.ORB_SIZE - 4),
             Qt.AspectRatioMode.KeepAspectRatio,
@@ -461,29 +425,21 @@ class JarvisDesktopWidget(QWidget):
             return
         avail = screen.availableGeometry()
 
-        if STATE_FILE.exists():
+        if UI_STATE_FILE.exists():
             try:
-                data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-                x = int(data["x"])
-                y = int(data["y"])
-                # Kaydedilen konum ekran sınırları içinde kalsın
-                x = max(avail.left(), min(x, avail.right() - self.width()))
-                y = max(avail.top(), min(y, avail.bottom() - self.height()))
+                data = json.loads(UI_STATE_FILE.read_text(encoding="utf-8"))
+                x = max(avail.left(), min(int(data["x"]), avail.right() - self.width()))
+                y = max(avail.top(), min(int(data["y"]), avail.bottom() - self.height()))
                 self.move(x, y)
                 return
             except Exception:  # noqa: BLE001
                 pass
 
-        x = avail.right() - self.width() - 22
-        y = avail.bottom() - self.height() - 22
-        self.move(x, y)
+        self.move(avail.right() - self.width() - 22, avail.bottom() - self.height() - 22)
 
     def _save_position(self) -> None:
         try:
-            STATE_FILE.write_text(
-                json.dumps({"x": self.x(), "y": self.y()}),
-                encoding="utf-8",
-            )
+            UI_STATE_FILE.write_text(json.dumps({"x": self.x(), "y": self.y()}), encoding="utf-8")
         except OSError:
             pass
 
@@ -493,9 +449,7 @@ class JarvisDesktopWidget(QWidget):
             return
         avail = screen.availableGeometry()
         orb_geo = self.geometry()
-
-        pw = self.popup.width()
-        ph = self.popup.height()
+        pw, ph = self.popup.width(), self.popup.height()
 
         px = orb_geo.right() - pw
         py = orb_geo.top() - ph - 10
@@ -529,14 +483,8 @@ class JarvisDesktopWidget(QWidget):
                 font-family: "Segoe UI";
                 font-size: 12px;
             }
-            QMenu::item {
-                padding: 6px 18px;
-                border-radius: 5px;
-            }
-            QMenu::item:selected {
-                background-color: #0284c7;
-                color: white;
-            }
+            QMenu::item { padding: 6px 18px; border-radius: 5px; }
+            QMenu::item:selected { background-color: #0284c7; color: white; }
             """
         )
 
@@ -562,7 +510,11 @@ class JarvisDesktopWidget(QWidget):
         act_top.triggered.connect(self._set_always_on_top)
         menu.addAction(act_top)
 
-        act_clear = QAction("Sohbet Hafızasını Temizle", menu)
+        act_memory = QAction("Kalıcı Hafızayı Yönet...", menu)
+        act_memory.triggered.connect(self.open_memory_manager)
+        menu.addAction(act_memory)
+
+        act_clear = QAction("Sohbet Geçmişini Temizle", menu)
         act_clear.triggered.connect(self._clear_memory)
         menu.addAction(act_clear)
 
@@ -575,10 +527,7 @@ class JarvisDesktopWidget(QWidget):
         return menu
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        if reason in (
-            QSystemTrayIcon.ActivationReason.Trigger,
-            QSystemTrayIcon.ActivationReason.DoubleClick,
-        ):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             if not self.isVisible():
                 self.show()
             self.open_popup()
@@ -603,6 +552,9 @@ class JarvisDesktopWidget(QWidget):
         self.agent.reset_history()
         self.popup.clear_response()
         self._flash_state("success", 700)
+
+    def open_memory_manager(self) -> None:
+        MemoryDialog(self).exec()
 
     def toggle_orb_visibility(self) -> None:
         if self.isVisible():
@@ -715,8 +667,6 @@ class JarvisDesktopWidget(QWidget):
         self.popup.close()
         QApplication.quit()
 
-    # --- Fare, sürükleme ve çizim olayları ---
-
     def enterEvent(self, event) -> None:  # noqa: N802
         self._hovered = True
         self.update()
@@ -742,18 +692,13 @@ class JarvisDesktopWidget(QWidget):
             event.accept()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if (
-            self._drag_origin is not None
-            and (event.buttons() & Qt.MouseButton.LeftButton)
-        ):
+        if self._drag_origin is not None and (event.buttons() & Qt.MouseButton.LeftButton):
             delta = event.globalPosition().toPoint() - self._drag_origin
             if delta.manhattanLength() >= 5:
                 self._was_dragged = True
                 self._drag_origin = None
                 if self.popup.isVisible():
                     self.popup.hide()
-                # Windows'un kendi yerel pencere sürükleme mekanizması:
-                # kopya/hayalet izi olmadan ve DPI hatasız akıcı taşır.
                 handle = self.windowHandle()
                 if handle is not None and handle.startSystemMove():
                     event.accept()
@@ -774,8 +719,6 @@ class JarvisDesktopWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
         w, h = self.width(), self.height()
-
-        # Tam opak koyu arka plan (dairesel QRegion maskesiyle temiz kesilir)
         painter.fillRect(self.rect(), QColor(11, 18, 32))
 
         if not self.logo_pixmap.isNull():
@@ -809,7 +752,6 @@ class JarvisDesktopWidget(QWidget):
 
 
 def _notify_existing_instance() -> bool:
-    """Halihazırda çalışan bir Jarvis varsa ona 'SHOW' sinyali gönderir."""
     socket = QLocalSocket()
     socket.connectToServer(INSTANCE_SERVER_NAME)
     if socket.waitForConnected(250):
@@ -826,7 +768,6 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("Jarvis")
 
-    # Tek örnek kontrolü: ikinci kez açılırsa mevcut Jarvis'i öne getirip çık
     if _notify_existing_instance():
         return 0
 
@@ -835,7 +776,6 @@ def main() -> int:
 
     widget = JarvisDesktopWidget()
 
-    # Tek örnek sunucusunu dinle
     QLocalServer.removeServer(INSTANCE_SERVER_NAME)
     server = QLocalServer(app)
 
@@ -850,7 +790,3 @@ def main() -> int:
 
     widget.show()
     return app.exec()
-
-
-if __name__ == "__main__":
-    sys.exit(main())
