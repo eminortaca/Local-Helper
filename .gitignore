@@ -5,9 +5,11 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Çalışma zamanı logları ve geçici dosyalar
+# Çalışma zamanı logları, kişisel hafıza ve geçici dosyalar
 jarvis.log
 *.log
+jarvis_memory.db
+*.db
 _test_sandbox/
 .jarvis_ui_state.json
 
