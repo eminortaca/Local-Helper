@@ -87,6 +87,7 @@ class CommandPopup(QWidget):
 
     command_submitted = Signal(str)
     confirmation_decided = Signal(bool)
+    size_changed = Signal()
 
     def __init__(self) -> None:
         super().__init__(
@@ -291,7 +292,20 @@ class CommandPopup(QWidget):
         card_layout.addWidget(self.response_container)
 
         root.addWidget(self.card)
-        self.adjustSize()
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """İçerik eklendiğinde veya temizlendiğinde pencereyi tam yüksekliğine boyutlandırır."""
+        if self.card.layout() is not None:
+            self.card.layout().invalidate()
+            self.card.layout().activate()
+        if self.layout() is not None:
+            self.layout().invalidate()
+            self.layout().activate()
+        target_h = max(48, self.layout().sizeHint().height())
+        self.setFixedSize(self.width(), target_h)
+        self._update_rounded_mask()
+        self.size_changed.emit()
 
     def _update_rounded_mask(self) -> None:
         """Şeffaf katman kullanmadan pürüzsüz yuvarlatılmış pencere köşeleri uygular."""
@@ -312,7 +326,7 @@ class CommandPopup(QWidget):
 
     def _resolve_confirm(self, approved: bool) -> None:
         self.confirm_box.hide()
-        self.adjustSize()
+        self._fit_height()
         self.confirmation_decided.emit(approved)
 
     def _copy_response(self) -> None:
@@ -329,12 +343,12 @@ class CommandPopup(QWidget):
         else:
             self.status_label.hide()
             self.input_field.setFocus()
-        self.adjustSize()
+        self._fit_height()
 
     def show_confirmation(self, prompt_text: str) -> None:
         self.confirm_label.setText(f"Onay Gerekli:\n{prompt_text}")
         self.confirm_box.show()
-        self.adjustSize()
+        self._fit_height()
         self.show()
         self.raise_()
         self.activateWindow()
@@ -348,15 +362,17 @@ class CommandPopup(QWidget):
             f'font-family: "Segoe UI"; font-size: 12.5px;'
         )
         self.response_box.setPlainText(text)
+        self.response_box.document().setTextWidth(self.width() - 44)
         doc_height = int(self.response_box.document().size().height()) + 28
         self.response_box.setFixedHeight(max(64, min(260, doc_height)))
         self.response_container.show()
-        self.adjustSize()
+        self._fit_height()
 
     def clear_response(self) -> None:
         self.response_box.clear()
+        self.response_box.setFixedHeight(0)
         self.response_container.hide()
-        self.adjustSize()
+        self._fit_height()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape:
@@ -415,6 +431,7 @@ class JarvisDesktopWidget(QWidget):
         self.popup = CommandPopup()
         self.popup.command_submitted.connect(self.run_command)
         self.popup.confirmation_decided.connect(self._on_confirmation_decided)
+        self.popup.size_changed.connect(self._position_popup)
 
         self._setup_tray()
         self._restore_or_place_default()
@@ -471,7 +488,6 @@ class JarvisDesktopWidget(QWidget):
             pass
 
     def _position_popup(self) -> None:
-        self.popup.adjustSize()
         screen = QApplication.primaryScreen()
         if not screen:
             return
