@@ -18,6 +18,7 @@ Local-Helper/
     ├── core/                   # BEYİN + 2. BEYİN + GÜVENLİK
     │   ├── agent.py            # Ollama ile konuşan ve karar veren ana beyin
     │   ├── memory.py           # 2. Beyin: SQLite kalıcı hafıza (jarvis_memory.db)
+    │   ├── graph_builder.py    # 2. Beyin graf verisi + Obsidian (.md) aktarımı
     │   └── safety.py           # Sistem klasörü koruması, kullanıcı onayı ve log
     ├── tools/                  # ELLER (her konu kendi küçük dosyasında)
     │   ├── __init__.py         # Tüm araçları tek listede otomatik birleştirir
@@ -26,6 +27,7 @@ Local-Helper/
     │   └── memory_tools.py     # Hafızaya kaydet, hafızada ara, unut
     └── ui/                     # GÖRÜNÜM
         ├── desktop.py          # Yüzen logo, komut kutusu ve sistem tepsisi
+        ├── brain_graph.py      # Obsidian tarzı etkileşimli 2. Beyin grafiği
         ├── memory_dialog.py    # 2. Beyin hafıza yönetim penceresi
         └── cli.py              # Renkli terminal arayüzü
 ```

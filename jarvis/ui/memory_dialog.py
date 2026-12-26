@@ -71,6 +71,8 @@ class MemoryDialog(QDialog):
             QPushButton:hover { background-color: #475569; }
             QPushButton#addBtn { background-color: #0284c7; color: white; font-weight: 600; }
             QPushButton#addBtn:hover { background-color: #0ea5e9; }
+            QPushButton#graphBtn { background-color: #6d28d9; color: white; font-weight: 600; }
+            QPushButton#graphBtn:hover { background-color: #7c3aed; }
             QPushButton#dangerBtn:hover { background-color: #dc2626; color: white; }
             """
         )
@@ -119,6 +121,11 @@ class MemoryDialog(QDialog):
         self.clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_btn.clicked.connect(self._clear_all)
 
+        self.graph_btn = QPushButton("Grafikte Gör")
+        self.graph_btn.setObjectName("graphBtn")
+        self.graph_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.graph_btn.clicked.connect(self._open_graph)
+
         self.close_btn = QPushButton("Kapat")
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_btn.clicked.connect(self.close)
@@ -126,6 +133,7 @@ class MemoryDialog(QDialog):
         btn_row.addWidget(self.delete_btn)
         btn_row.addWidget(self.clear_btn)
         btn_row.addStretch(1)
+        btn_row.addWidget(self.graph_btn)
         btn_row.addWidget(self.close_btn)
         layout.addLayout(btn_row)
 
@@ -164,4 +172,10 @@ class MemoryDialog(QDialog):
 
     def _clear_all(self) -> None:
         memory_module.memory_store.clear_all()
+        self.refresh()
+
+    def _open_graph(self) -> None:
+        from jarvis.ui.brain_graph import BrainGraphDialog
+
+        BrainGraphDialog(self).exec()
         self.refresh()

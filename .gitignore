@@ -10,6 +10,7 @@ jarvis.log
 *.log
 jarvis_memory.db
 *.db
+obsidian_vault/
 _test_sandbox/
 .jarvis_ui_state.json
 

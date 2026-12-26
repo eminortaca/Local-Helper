@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from jarvis.config import ASSETS_DIR, MODEL_NAME, UI_STATE_FILE
 from jarvis.core.agent import AgentResponse, JarvisAgent
+from jarvis.ui.brain_graph import BrainGraphDialog
 from jarvis.ui.memory_dialog import MemoryDialog
 
 ICON_PNG = ASSETS_DIR / "jarvis.png"
@@ -510,6 +511,10 @@ class JarvisDesktopWidget(QWidget):
         act_top.triggered.connect(self._set_always_on_top)
         menu.addAction(act_top)
 
+        act_graph = QAction("2. Beyin Grafiği (Obsidian)...", menu)
+        act_graph.triggered.connect(self.open_brain_graph)
+        menu.addAction(act_graph)
+
         act_memory = QAction("Kalıcı Hafızayı Yönet...", menu)
         act_memory.triggered.connect(self.open_memory_manager)
         menu.addAction(act_memory)
@@ -555,6 +560,9 @@ class JarvisDesktopWidget(QWidget):
 
     def open_memory_manager(self) -> None:
         MemoryDialog(self).exec()
+
+    def open_brain_graph(self) -> None:
+        BrainGraphDialog(self).exec()
 
     def toggle_orb_visibility(self) -> None:
         if self.isVisible():
