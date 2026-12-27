@@ -1,5 +1,5 @@
 """
-Jarvis'in "beyni" — Ollama (qwen2.5:3b) tabanlı Tool Calling ajan döngüsü.
+Jarvis'in "beyni" — Sağlayıcıdan bağımsız (Gemini / Ollama / Hibrit) Tool Calling ajan döngüsü.
 
 Arayüzden (Masaüstü GUI, CLI veya ileride Ses) tamamen bağımsızdır.
 """
@@ -7,12 +7,8 @@ Arayüzden (Masaüstü GUI, CLI veya ileride Ses) tamamen bağımsızdır.
 from __future__ import annotations
 
 import inspect
-import json
-import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
-
-import ollama
 
 from jarvis.config import (
     LLM_TEMPERATURE,
@@ -22,6 +18,7 @@ from jarvis.config import (
     OLLAMA_HOST,
 )
 from jarvis.core import memory as memory_module
+from jarvis.core.providers import LLMProvider, create_default_provider
 from jarvis.core.safety import (
     format_confirmation_prompt,
     log_action,
@@ -77,12 +74,20 @@ class AgentResponse:
 
 
 class JarvisAgent:
-    """Konuşma geçmişini yöneten ve Ollama üzerinden araç çağıran ajan sınıfı."""
+    """Konuşma geçmişini yöneten ve seçili LLM sağlayıcısı üzerinden araç çağıran ajan."""
 
-    def __init__(self, model: str = MODEL_NAME, host: str = OLLAMA_HOST) -> None:
+    def __init__(
+        self,
+        model: str = MODEL_NAME,
+        host: str = OLLAMA_HOST,
+        provider: LLMProvider | None = None,
+    ) -> None:
         self.model = model
         self.host = host
-        self.client = ollama.Client(host=host)
+        self.provider: LLMProvider = provider or create_default_provider(
+            ollama_model=model,
+            ollama_host=host,
+        )
         self.history: list[dict[str, Any]] = []
 
     def reset_history(self) -> None:
@@ -90,37 +95,8 @@ class JarvisAgent:
         self.history.clear()
 
     def check_connection(self) -> tuple[bool, str]:
-        """Ollama servisinin ayakta olduğunu ve seçili modelin yüklü olduğunu doğrular."""
-        try:
-            response = self.client.list()
-        except Exception as exc:  # noqa: BLE001
-            return (
-                False,
-                f"Ollama servisine bağlanılamadı ({self.host}). "
-                f"Ollama uygulamasını başlatın. Detay: {exc}",
-            )
-
-        models_raw = getattr(response, "models", None)
-        if models_raw is None and isinstance(response, dict):
-            models_raw = response.get("models", [])
-
-        available_names: list[str] = []
-        for item in models_raw or []:
-            name = getattr(item, "model", None) or (item.get("model") if isinstance(item, dict) else None)
-            if not name and isinstance(item, dict):
-                name = item.get("name")
-            if name:
-                available_names.append(str(name))
-
-        if self.model not in available_names and f"{self.model}:latest" not in available_names:
-            listed = ", ".join(available_names) if available_names else "yok"
-            return (
-                False,
-                f"'{self.model}' modeli Ollama'da bulunamadı. Yüklü modeller: {listed}. "
-                f"Yüklemek için: ollama pull {self.model}",
-            )
-
-        return True, f"Ollama hazır — aktif model: {self.model}"
+        """Aktif LLM sağlayıcısının hazır olduğunu doğrular."""
+        return self.provider.check_connection()
 
     def _trim_history(self) -> None:
         if len(self.history) > MAX_HISTORY_MESSAGES:
@@ -128,57 +104,6 @@ class JarvisAgent:
             while trimmed and trimmed[0].get("role") == "tool":
                 trimmed.pop(0)
             self.history = trimmed
-
-    @staticmethod
-    def _extract_tool_calls(message: Any) -> list[tuple[str, dict[str, Any]]]:
-        """Ollama yanıtından araç çağrılarını çıkarır (3B için yedek JSON ayrıştırıcı dahil)."""
-        extracted: list[tuple[str, dict[str, Any]]] = []
-
-        raw_calls = getattr(message, "tool_calls", None)
-        if raw_calls is None and isinstance(message, dict):
-            raw_calls = message.get("tool_calls")
-
-        if raw_calls:
-            for tc in raw_calls:
-                fn = getattr(tc, "function", None) if not isinstance(tc, dict) else tc.get("function")
-                if not fn:
-                    continue
-                name = getattr(fn, "name", None) if not isinstance(fn, dict) else fn.get("name")
-                args = getattr(fn, "arguments", None) if not isinstance(fn, dict) else fn.get("arguments")
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args)
-                    except json.JSONDecodeError:
-                        args = {}
-                if name:
-                    extracted.append((str(name), args if isinstance(args, dict) else {}))
-            return extracted
-
-        content = (
-            message.get("content", "")
-            if isinstance(message, dict)
-            else getattr(message, "content", None)
-        )
-        if not content or not isinstance(content, str):
-            return []
-
-        candidates = re.findall(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", content, flags=re.DOTALL)
-        if not candidates:
-            candidates = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", content, flags=re.DOTALL)
-        if not candidates and content.strip().startswith("{") and content.strip().endswith("}"):
-            candidates = [content.strip()]
-
-        for block in candidates:
-            try:
-                parsed = json.loads(block)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(parsed, dict) and parsed.get("name") in TOOL_REGISTRY:
-                args = parsed.get("arguments", {})
-                if isinstance(args, dict):
-                    extracted.append((str(parsed["name"]), args))
-
-        return extracted
 
     @staticmethod
     def _execute_tool(
@@ -240,24 +165,14 @@ class JarvisAgent:
             system_content = f"{SYSTEM_PROMPT}\n\n{memory_block}" if memory_block else SYSTEM_PROMPT
             messages = [{"role": "system", "content": system_content}, *self.history]
 
-            response = self.client.chat(
-                model=self.model,
+            reply = self.provider.chat(
                 messages=messages,
                 tools=TOOL_SCHEMAS,
-                options={"temperature": LLM_TEMPERATURE},
-                keep_alive="10m",
+                temperature=LLM_TEMPERATURE,
             )
-            message = response.message if hasattr(response, "message") else response["message"]
-            raw_content = (
-                message.get("content", "")
-                if isinstance(message, dict)
-                else getattr(message, "content", None)
-            )
-            content = (raw_content or "").strip()
-            tool_calls = self._extract_tool_calls(message)
 
-            if not tool_calls:
-                final_reply = content or "Anlaşıldı."
+            if not reply.tool_calls:
+                final_reply = reply.content or "Anlaşıldı."
                 self.history.append({"role": "assistant", "content": final_reply})
                 self._trim_history()
                 return AgentResponse(
@@ -273,19 +188,19 @@ class JarvisAgent:
                     "content": "",
                     "tool_calls": [
                         {"function": {"name": name, "arguments": args}}
-                        for name, args in tool_calls
+                        for name, args in reply.tool_calls
                     ],
                 }
             )
 
             step_results: list[tuple[str, str, str]] = []
-            for name, args in tool_calls:
+            for name, args in reply.tool_calls:
                 tools_used.append(name)
                 status, result = self._execute_tool(name, args, confirm_callback)
                 step_results.append((name, status, result))
                 if on_tool_event is not None:
                     on_tool_event(name, args, status, result)
-                self.history.append({"role": "tool", "content": result})
+                self.history.append({"role": "tool", "tool_name": name, "content": result})
 
             if silent_mode:
                 if all(st == "cancelled" for _, st, _ in step_results):

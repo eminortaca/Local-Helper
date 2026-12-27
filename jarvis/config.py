@@ -5,6 +5,40 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+# Proje kök dizini ve çalışma dosyaları
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+ASSETS_DIR = PROJECT_DIR / "assets"
+LOG_FILE = PROJECT_DIR / "jarvis.log"
+MEMORY_DB_FILE = PROJECT_DIR / "jarvis_memory.db"
+UI_STATE_FILE = PROJECT_DIR / ".jarvis_ui_state.json"
+ENV_FILE = PROJECT_DIR / ".env"
+
+
+def _load_dotenv(env_path: Path) -> None:
+    """Harici paket gerektirmeden proje kökündeki .env dosyasını ortam değişkenlerine yükler."""
+    if not env_path.exists():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+    except OSError:
+        pass
+
+
+_load_dotenv(ENV_FILE)
+
+# Hibrit Beyin ayarları (auto | gemini | ollama)
+LLM_PROVIDER = os.getenv("JARVIS_PROVIDER", "auto").strip().lower()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+
 # Ollama ayarları (ileride başka modele geçmek için sadece MODEL_NAME değiştirilir)
 MODEL_NAME = os.getenv("JARVIS_MODEL", "qwen2.5:3b")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
@@ -13,13 +47,6 @@ OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
 MAX_HISTORY_MESSAGES = 12
 MAX_AGENT_STEPS = 4
 LLM_TEMPERATURE = 0.2
-
-# Proje kök dizini ve çalışma dosyaları
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-ASSETS_DIR = PROJECT_DIR / "assets"
-LOG_FILE = PROJECT_DIR / "jarvis.log"
-MEMORY_DB_FILE = PROJECT_DIR / "jarvis_memory.db"
-UI_STATE_FILE = PROJECT_DIR / ".jarvis_ui_state.json"
 
 # Windows kullanıcı klasörleri
 HOME_DIR = Path.home()
